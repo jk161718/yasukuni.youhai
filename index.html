@@ -103,7 +103,6 @@
             letter-spacing: 0.15em;
         }
 
-        /* コンパス外枠 */
         .compass-outer {
             position: relative;
             width: 240px;
@@ -116,7 +115,6 @@
             overflow: hidden;
         }
 
-        /* 方位文字盤（スマホの向きで回る） */
         .compass-dial {
             position: absolute;
             width: 100%;
@@ -150,7 +148,6 @@
             line-height: 1;
         }
 
-        /* 靖国神社を指す赤い針（文字盤とは独立して回る） */
         .needle-wrapper {
             position: absolute;
             top: 0;
@@ -169,7 +166,6 @@
             border-left: 12px solid transparent;
             border-right: 12px solid transparent;
             border-bottom: 95px solid var(--accent-red);
-            /* 回転軸をコンパスの真中心（95px下）に設定 */
             transform-origin: 50% 95px;
             transition: transform 0.1s ease-out;
             filter: drop-shadow(0 3px 5px rgba(0,0,0,0.3));
@@ -212,27 +208,6 @@
             margin-top: 0.8rem;
             line-height: 1.5;
             min-height: 1.2em;
-        }
-
-        .manual-controls {
-            margin-top: 1.2rem;
-            padding: 0.8rem;
-            background: #f0ece1;
-            border-radius: 4px;
-            border: 1px solid var(--border-color);
-            display: none;
-        }
-
-        .manual-controls label {
-            font-size: 0.85rem;
-            color: #555;
-            display: block;
-            margin-bottom: 0.4rem;
-        }
-
-        .manual-controls input[type=range] {
-            width: 80%;
-            margin: 0.5rem 0;
         }
 
         .permission-overlay {
@@ -351,11 +326,6 @@
             </div>
             
             <div id="status" class="status-msg">位置情報を読み込んでいます...</div>
-
-            <div id="manual-controls" class="manual-controls">
-                <label for="heading-slider">端末の向き（手動調整）: <span id="heading-val">0</span>°</label>
-                <input type="range" id="heading-slider" min="0" max="360" value="0" oninput="updateManualHeading(this.value)">
-            </div>
         </div>
 
         <div class="card">
@@ -395,31 +365,21 @@
     </footer>
 
     <script>
-        // 靖国神社の緯度・経度
         const TARGET_LAT = 35.694649;
         const TARGET_LNG = 139.743239;
 
         let currentLat = null;
         let currentLng = null;
         let deviceHeading = 0;
-        let hasOrientationSensor = false;
 
         window.addEventListener('DOMContentLoaded', () => {
             startGeolocationWatch();
 
-            // iOS (Safari) 向けのアクセス制限解除ポップアップ判定
             if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
                 document.getElementById('permission-modal').style.display = 'flex';
             } else {
                 initOrientationEvents();
             }
-
-            // 方位センサーが無い端末（PCなど）の場合は3秒後に手動バーを表示
-            setTimeout(() => {
-                if (!hasOrientationSensor) {
-                    document.getElementById('manual-controls').style.display = 'block';
-                }
-            }, 3000);
         });
 
         function requestPermissions() {
@@ -430,13 +390,11 @@
                             initOrientationEvents();
                             document.getElementById('permission-modal').style.display = 'none';
                         } else {
-                            showStatus("方位センサーが許可されませんでした。手動スライダーをご利用ください。");
-                            document.getElementById('manual-controls').style.display = 'block';
+                            showStatus("方位センサーが許可されませんでした。");
                         }
                     })
                     .catch(err => {
                         console.error(err);
-                        document.getElementById('manual-controls').style.display = 'block';
                     });
             }
         }
@@ -453,22 +411,19 @@
             let heading = null;
 
             if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
-                heading = event.webkitCompassHeading; // iOS Safari
+                heading = event.webkitCompassHeading;
             } else if (event.alpha !== null) {
-                heading = (360 - event.alpha) % 360; // Android Chrome
+                if (event.absolute || event.webkitCompassHeading === undefined) {
+                    heading = (360 - event.alpha) % 360;
+                } else {
+                    heading = event.alpha;
+                }
             }
 
-            if (heading !== null) {
-                hasOrientationSensor = true;
+            if (heading !== null && !isNaN(heading)) {
                 deviceHeading = heading;
                 renderCompass();
             }
-        }
-
-        function updateManualHeading(val) {
-            deviceHeading = parseFloat(val);
-            document.getElementById("heading-val").innerText = Math.round(deviceHeading);
-            renderCompass();
         }
 
         function startGeolocationWatch() {
@@ -477,7 +432,7 @@
                     position => {
                         currentLat = position.coords.latitude;
                         currentLng = position.coords.longitude;
-                        showStatus(""); // 成功したらエラーメッセージ消去
+                        showStatus(""); 
                         updateDistance();
                         renderCompass();
                     },
@@ -485,10 +440,10 @@
                         let msg = "位置情報の取得に失敗しました。";
                         switch(error.code) {
                             case error.PERMISSION_DENIED:
-                                msg = "位置情報が拒否されています。ブラウザ/スマホの設定で位置情報を許可してください。";
+                                msg = "位置情報が拒否されています。スマホの設定で位置情報を許可してください。";
                                 break;
                             case error.POSITION_UNAVAILABLE:
-                                msg = "現在地を判定できません。屋外や電波の届く場所でお試しください。";
+                                msg = "現在地を特定できません。屋外でお試しください。";
                                 break;
                             case error.TIMEOUT:
                                 msg = "位置情報の取得がタイムアウトしました。";
@@ -503,7 +458,6 @@
             }
         }
 
-        // 2地点の緯度経度から真北基準の「靖国神社の方向（0~360度）」を求める大円方位角計算
         function calculateBearing(lat1, lon1, lat2, lon2) {
             const radLat1 = lat1 * Math.PI / 180;
             const radLat2 = lat2 * Math.PI / 180;
@@ -515,7 +469,6 @@
             return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
         }
 
-        // 距離計算（ハバーサイン公式）
         function calculateDistance(lat1, lon1, lat2, lon2) {
             const R = 6371;
             const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -539,20 +492,13 @@
             const dial = document.getElementById("compass-dial");
             const needle = document.getElementById("needle");
 
-            // 1. 文字盤（東西南北）をスマホの向いている角度と逆に回転させて北を維持
             if (dial) {
                 dial.style.transform = `rotate(${-deviceHeading}deg)`;
             }
 
-            // 2. 現在地が取得できている場合、靖国神社の方角へ針を回転させる
             if (currentLat !== null && currentLng !== null && needle) {
-                // 靖国神社への絶対方位を計算
                 const targetBearing = calculateBearing(currentLat, currentLng, TARGET_LAT, TARGET_LNG);
-                
-                // 画面上での正しい回転角度（目標方位 - 端末の向き）
                 const needleAngle = targetBearing - deviceHeading;
-                
-                // 針を旋回させる
                 needle.style.transform = `rotate(${needleAngle}deg)`;
             }
         }
