@@ -122,7 +122,8 @@
             top: 0;
             left: 0;
             border-radius: 50%;
-            transform-origin: 50% 50%;
+            transform-origin: center center;
+            transition: transform 0.1s ease-out;
         }
 
         .direction {
@@ -154,31 +155,41 @@
             width: 100%;
             height: 100%;
             pointer-events: none;
+            z-index: 10;
         }
 
         .needle {
             position: absolute;
-            top: 25px;
-            left: calc(50% - 12px);
-            width: 0;
-            height: 0;
-            border-left: 12px solid transparent;
-            border-right: 12px solid transparent;
-            border-bottom: 95px solid var(--accent-red);
-            transform-origin: 12px 95px;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            transform-origin: center center;
+            transition: transform 0.1s ease-out;
         }
 
-        .needle::after {
-            content: '';
+        .needle-shape {
             position: absolute;
-            top: 95px;
-            left: -8px;
+            top: 20px;
+            left: calc(50% - 10px);
+            width: 0;
+            height: 0;
+            border-left: 10px solid transparent;
+            border-right: 10px solid transparent;
+            border-bottom: 100px solid var(--accent-red);
+            filter: drop-shadow(0 3px 5px rgba(0,0,0,0.3));
+        }
+
+        .needle-center {
+            position: absolute;
+            top: 50%;
+            left: 50%;
             width: 16px;
             height: 16px;
-            border-radius: 50%;
             background: var(--main-color);
             border: 2px solid var(--accent-gold);
-            transform: translateY(-50%);
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
         }
 
         .distance-box {
@@ -205,6 +216,7 @@
             margin-top: 0.8rem;
             line-height: 1.5;
             min-height: 1.2em;
+            font-weight: bold;
         }
 
         .permission-overlay {
@@ -315,7 +327,10 @@
                 </div>
                 <div class="torii-icon">⛩</div>
                 <div class="needle-wrapper">
-                    <div id="needle" class="needle"></div>
+                    <div id="needle" class="needle">
+                        <div class="needle-shape"></div>
+                        <div class="needle-center"></div>
+                    </div>
                 </div>
             </div>
 
@@ -323,7 +338,7 @@
                 靖国神社まで <span id="distance-val">--</span>
             </div>
             
-            <div id="status" class="status-msg">「指南を開始する」を押してください</div>
+            <div id="status" class="status-msg"></div>
         </div>
 
         <div class="card">
@@ -363,12 +378,13 @@
     </footer>
 
     <script>
-        const TARGET_LAT = 35.694649;
-        const TARGET_LNG = 139.743239;
+        const TARGET_LAT = 35.694649; // 靖国神社 緯度
+        const TARGET_LNG = 139.743239; // 靖国神社 経度
 
         let currentLat = null;
         let currentLng = null;
-        let deviceHeading = 0;
+        let headingDeg = null;
+        let locationTimeout = null;
 
         const startBtn = document.getElementById('start-btn');
         const modal = document.getElementById('permission-modal');
@@ -377,29 +393,34 @@
 
         startBtn.addEventListener('click', async () => {
             modal.style.display = 'none';
-            showStatus("位置情報を取得中...");
+            showStatus("位置情報を取得中");
+
+            locationTimeout = setTimeout(() => {
+                if (currentLat === null || currentLng === null) {
+                    showStatus("位置情報を取得できませんでした。");
+                }
+            }, 15000);
 
             if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
                 try {
-                    const res = await DeviceOrientationEvent.requestPermission();
-                    if (res === 'granted') {
-                        startCompass();
-                    } else {
-                        showStatus("方位センサーのアクセスが拒否されました。");
+                    const response = await DeviceOrientationEvent.requestPermission();
+                    if (response === 'granted') {
+                        initOrientation();
                     }
                 } catch (e) {
-                    startCompass();
+                    initOrientation();
                 }
             } else {
-                startCompass();
+                initOrientation();
             }
 
-            startGeolocation();
+            initGeolocation();
         });
 
-        function startCompass() {
-            const handler = (event) => {
+        function initOrientation() {
+            const onOrientation = (event) => {
                 let heading = null;
+
                 if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
                     heading = event.webkitCompassHeading;
                 } else if (event.alpha !== null && event.alpha !== undefined) {
@@ -407,33 +428,39 @@
                 }
 
                 if (heading !== null && !isNaN(heading)) {
-                    deviceHeading = heading;
-                    render();
+                    headingDeg = heading;
+                    updateUI();
                 }
             };
 
             if ('ondeviceorientationabsolute' in window) {
-                window.addEventListener('deviceorientationabsolute', handler, true);
+                window.addEventListener('deviceorientationabsolute', onOrientation, true);
             }
-            window.addEventListener('deviceorientation', handler, true);
+            window.addEventListener('deviceorientation', onOrientation, true);
         }
 
-        function startGeolocation() {
+        function initGeolocation() {
             if (!navigator.geolocation) {
-                showStatus("位置情報機能に対応していません。");
+                if (locationTimeout) clearTimeout(locationTimeout);
+                showStatus("位置情報を取得できませんでした。");
                 return;
             }
 
             navigator.geolocation.watchPosition(
                 pos => {
+                    if (locationTimeout) {
+                        clearTimeout(locationTimeout);
+                        locationTimeout = null;
+                    }
                     currentLat = pos.coords.latitude;
                     currentLng = pos.coords.longitude;
                     updateDistance();
                     showStatus("");
-                    render();
+                    updateUI();
                 },
                 err => {
-                    showStatus("位置情報を取得中...（屋外で開いてみてください）");
+                    if (locationTimeout) clearTimeout(locationTimeout);
+                    showStatus("位置情報を取得できませんでした。");
                 },
                 { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
             );
@@ -469,20 +496,21 @@
             }
         }
 
-        function render() {
-            // 文字盤の回転（常に端末の向きに追従）
-            dial.style.transform = `rotate(${-deviceHeading}deg)`;
+        function updateUI() {
+            if (headingDeg === null) return;
 
-            // 針の回転（位置情報がある場合は目標方位、未取得の場合は北を指す）
-            let targetAngle = 0;
+            // コンパス盤面を回転（北が常に実際の北を向く）
+            dial.style.transform = `rotate(${-headingDeg}deg)`;
+
+            // 朱色の針を回転（靖国神社の方角を指す）
             if (currentLat !== null && currentLng !== null) {
-                const bearing = calculateBearing(currentLat, currentLng, TARGET_LAT, TARGET_LNG);
-                targetAngle = bearing - deviceHeading;
+                const targetBearing = calculateBearing(currentLat, currentLng, TARGET_LAT, TARGET_LNG);
+                const needleAngle = targetBearing - headingDeg;
+                needle.style.transform = `rotate(${needleAngle}deg)`;
             } else {
-                targetAngle = -deviceHeading;
+                // 位置情報取得前は北を指す
+                needle.style.transform = `rotate(${-headingDeg}deg)`;
             }
-
-            needle.style.transform = `rotate(${targetAngle}deg)`;
         }
 
         function showStatus(text) {
