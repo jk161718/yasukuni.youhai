@@ -383,7 +383,7 @@
 
         let currentLat = null;
         let currentLng = null;
-        let smoothedHeading = null; // ぶれ軽減用の滑らかな角度値
+        let smoothedHeading = null;
         let locationTimeout = null;
 
         const startBtn = document.getElementById('start-btn');
@@ -401,32 +401,40 @@
                 }
             }, 15000);
 
-            // iOS権限チェック
+            // iOS Safari・iOS Chrome・Android各種へのセンサー権限設定
+            initOrientation();
+            initGeolocation();
+        });
+
+        async function initOrientation() {
+            // iOS Safari向けの権限要求 API
             if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
                 try {
                     const response = await DeviceOrientationEvent.requestPermission();
                     if (response === 'granted') {
-                        initOrientation();
+                        startOrientationListener();
+                    } else {
+                        showStatus("方位センサーの利用が許可されませんでした。");
                     }
                 } catch (e) {
-                    initOrientation();
+                    // iOS Chromeなど、requestPermissionの呼び出し自体がエラーになる場合のフォールバック処理
+                    startOrientationListener();
                 }
             } else {
-                initOrientation();
+                // Android Chrome や API未実装ブラウザ向け
+                startOrientationListener();
             }
+        }
 
-            initGeolocation();
-        });
-
-        function initOrientation() {
+        function startOrientationListener() {
             const handleOrientation = (event) => {
                 let rawHeading = null;
 
-                // iOS (webkitCompassHeading)
+                // iOS (webkitCompassHeading) - Safari / Chrome 共通
                 if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
                     rawHeading = event.webkitCompassHeading;
                 } 
-                // Android Chrome (absolute orientation)
+                // Android Chrome (deviceorientationabsolute / absolute)
                 else if (event.alpha !== null && event.alpha !== undefined) {
                     if (event.absolute === true || event.absolute === undefined) {
                         rawHeading = (360 - event.alpha) % 360;
@@ -434,16 +442,14 @@
                 }
 
                 if (rawHeading !== null && !isNaN(rawHeading)) {
-                    // 低通フィルタ (Low-pass filter) によるぶれ防止処理
+                    // 低通フィルタ (Low-pass filter) による振れ幅の安定化処理
                     if (smoothedHeading === null) {
                         smoothedHeading = rawHeading;
                     } else {
-                        // 0度と360度の境界での回転飛びを補正
                         let diff = rawHeading - smoothedHeading;
                         if (diff > 180) diff -= 360;
                         if (diff < -180) diff += 360;
                         
-                        // 0.15 は補正係数 (値を小さくすると滑らかになり、大きくすると追従が早くなる)
                         smoothedHeading += diff * 0.15;
                         smoothedHeading = (smoothedHeading + 360) % 360;
                     }
@@ -451,11 +457,11 @@
                 }
             };
 
-            // Android Chrome用イベント
+            // Android Chrome（絶対北）向けイベント
             if ('ondeviceorientationabsolute' in window) {
                 window.addEventListener('deviceorientationabsolute', handleOrientation, true);
             }
-            // 標準・iOS用イベント
+            // iOS (Safari/Chrome) および標準イベント
             window.addEventListener('deviceorientation', handleOrientation, true);
         }
 
@@ -519,10 +525,10 @@
         function updateUI() {
             if (smoothedHeading === null) return;
 
-            // 盤面をスムーズに回転
+            // 盤面の回転（北を実際の北に向ける）
             dial.style.transform = `rotate(${-smoothedHeading}deg)`;
 
-            // 針を靖国神社の方角へスムーズに回転
+            // 針の回転（靖国神社の方向を指す）
             if (currentLat !== null && currentLng !== null) {
                 const targetBearing = calculateBearing(currentLat, currentLng, TARGET_LAT, TARGET_LNG);
                 const needleAngle = targetBearing - smoothedHeading;
