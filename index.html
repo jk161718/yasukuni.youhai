@@ -123,7 +123,7 @@
             left: 0;
             border-radius: 50%;
             transform-origin: 50% 50%;
-            transition: transform 0.1s ease-out;
+            transition: transform 0.05s ease-out;
         }
 
         .direction {
@@ -167,7 +167,7 @@
             border-right: 12px solid transparent;
             border-bottom: 95px solid var(--accent-red);
             transform-origin: 50% 95px;
-            transition: transform 0.1s ease-out;
+            transition: transform 0.05s ease-out;
             filter: drop-shadow(0 3px 5px rgba(0,0,0,0.3));
         }
 
@@ -395,6 +395,7 @@
                     })
                     .catch(err => {
                         console.error(err);
+                        showStatus("センサーの許可に失敗しました。");
                     });
             }
         }
@@ -412,7 +413,7 @@
 
             if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
                 heading = event.webkitCompassHeading;
-            } else if (event.alpha !== null) {
+            } else if (event.alpha !== null && event.alpha !== undefined) {
                 if (event.absolute || event.webkitCompassHeading === undefined) {
                     heading = (360 - event.alpha) % 360;
                 } else {
@@ -440,10 +441,10 @@
                         let msg = "位置情報の取得に失敗しました。";
                         switch(error.code) {
                             case error.PERMISSION_DENIED:
-                                msg = "位置情報が拒否されています。スマホの設定で位置情報を許可してください。";
+                                msg = "位置情報が拒否されています。スマホの設定で許可してください。";
                                 break;
                             case error.POSITION_UNAVAILABLE:
-                                msg = "現在地を特定できません。屋外でお試しください。";
+                                msg = "現在地を特定できません。屋外でお試しのうえ再読み込みしてください。";
                                 break;
                             case error.TIMEOUT:
                                 msg = "位置情報の取得がタイムアウトしました。";
@@ -451,7 +452,8 @@
                         }
                         showStatus(msg);
                     },
-                    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                    // enableHighAccuracy: false に変更して読み込み速度を向上
+                    { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 }
                 );
             } else {
                 showStatus("お使いの環境は位置情報機能に対応していません。");
@@ -492,11 +494,11 @@
             const dial = document.getElementById("compass-dial");
             const needle = document.getElementById("needle");
 
-            if (dial) {
+            if (dial && !isNaN(deviceHeading)) {
                 dial.style.transform = `rotate(${-deviceHeading}deg)`;
             }
 
-            if (currentLat !== null && currentLng !== null && needle) {
+            if (currentLat !== null && currentLng !== null && needle && !isNaN(deviceHeading)) {
                 const targetBearing = calculateBearing(currentLat, currentLng, TARGET_LAT, TARGET_LNG);
                 const needleAngle = targetBearing - deviceHeading;
                 needle.style.transform = `rotate(${needleAngle}deg)`;
