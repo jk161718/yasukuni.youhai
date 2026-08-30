@@ -123,7 +123,7 @@
             left: 0;
             border-radius: 50%;
             transform-origin: 50% 50%;
-            transition: transform 0.05s ease-out;
+            transition: transform 0.1s ease-out;
         }
 
         .direction {
@@ -167,7 +167,7 @@
             border-right: 12px solid transparent;
             border-bottom: 95px solid var(--accent-red);
             transform-origin: 50% 95px;
-            transition: transform 0.05s ease-out;
+            transition: transform 0.1s ease-out;
             filter: drop-shadow(0 3px 5px rgba(0,0,0,0.3));
         }
 
@@ -213,20 +213,20 @@
         .permission-overlay {
             position: fixed;
             top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0, 0, 0, 0.75);
-            backdrop-filter: blur(3px);
+            background: rgba(0, 0, 0, 0.8);
+            backdrop-filter: blur(4px);
             display: flex;
             justify-content: center;
             align-items: center;
-            z-index: 1000;
+            z-index: 9999;
         }
 
         .permission-modal {
             background: var(--bg-color);
-            padding: 2.2rem 1.8rem;
-            border-radius: 4px;
-            max-width: 80%;
-            width: 320px;
+            padding: 2rem 1.5rem;
+            border-radius: 6px;
+            max-width: 85%;
+            width: 300px;
             border: 2px solid var(--accent-gold);
             box-shadow: 0 10px 30px rgba(0,0,0,0.5);
         }
@@ -240,8 +240,9 @@
             font-family: inherit;
             border-radius: 4px;
             cursor: pointer;
-            margin-top: 1.5rem;
+            margin-top: 1.2rem;
             letter-spacing: 0.15em;
+            width: 100%;
         }
 
         .worship-guide {
@@ -291,11 +292,12 @@
 </head>
 <body>
 
-    <div id="permission-modal" class="permission-overlay" style="display: none;">
+    <!-- 初回利用時の起動モーダル -->
+    <div id="permission-modal" class="permission-overlay">
         <div class="permission-modal">
             <h3 style="margin-top:0; color: var(--accent-red); font-weight: normal; letter-spacing: 0.15em;">遙拝指南の始動</h3>
-            <p style="font-size: 0.9rem; line-height: 1.7; color: #444;">靖国神社の方角を示すため、端末の位置情報および方位センサーの利用を許可してください。</p>
-            <button class="btn-permission" onclick="requestPermissions()">始動する</button>
+            <p style="font-size: 0.9rem; line-height: 1.7; color: #444; margin-bottom: 0;">靖国神社の方角を示すため、端末のセンサー利用を開始します。</p>
+            <button class="btn-permission" onclick="initApp()">指南を開始する</button>
         </div>
     </div>
 
@@ -325,7 +327,7 @@
                 靖国神社まで <span id="distance-val">--</span>
             </div>
             
-            <div id="status" class="status-msg">位置情報を読み込んでいます...</div>
+            <div id="status" class="status-msg">「指南を開始する」を押してください</div>
         </div>
 
         <div class="card">
@@ -370,41 +372,41 @@
 
         let currentLat = null;
         let currentLng = null;
-        let deviceHeading = 0;
+        let deviceHeading = null;
 
-        window.addEventListener('DOMContentLoaded', () => {
-            startGeolocationWatch();
+        // ボタンタップでセンサー権限とGPSを一括起動
+        async function initApp() {
+            document.getElementById('permission-modal').style.display = 'none';
+            showStatus("位置情報を取得中...");
 
+            // 1. 方位センサーの開始
             if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-                document.getElementById('permission-modal').style.display = 'flex';
+                try {
+                    const permission = await DeviceOrientationEvent.requestPermission();
+                    if (permission === 'granted') {
+                        startOrientationListener();
+                    } else {
+                        showStatus("方位センサーの利用が拒否されました。");
+                    }
+                } catch (e) {
+                    console.error(e);
+                    startOrientationListener();
+                }
             } else {
-                initOrientationEvents();
+                startOrientationListener();
             }
-        });
 
-        function requestPermissions() {
-            if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-                DeviceOrientationEvent.requestPermission()
-                    .then(response => {
-                        if (response === 'granted') {
-                            initOrientationEvents();
-                            document.getElementById('permission-modal').style.display = 'none';
-                        } else {
-                            showStatus("方位センサーが許可されませんでした。");
-                        }
-                    })
-                    .catch(err => {
-                        console.error(err);
-                        showStatus("センサーの許可に失敗しました。");
-                    });
-            }
+            // 2. 位置情報 (GPS) の開始
+            startGeolocation();
         }
 
-        function initOrientationEvents() {
+        function startOrientationListener() {
             if ('ondeviceorientationabsolute' in window) {
                 window.addEventListener('deviceorientationabsolute', handleOrientation, true);
             } else if ('ondeviceorientation' in window) {
                 window.addEventListener('deviceorientation', handleOrientation, true);
+            } else {
+                showStatus("お使いの端末は方位センサー非対応です。");
             }
         }
 
@@ -412,13 +414,10 @@
             let heading = null;
 
             if (event.webkitCompassHeading !== undefined && event.webkitCompassHeading !== null) {
-                heading = event.webkitCompassHeading;
+                heading = event.webkitCompassHeading; // iOS Safari
             } else if (event.alpha !== null && event.alpha !== undefined) {
-                if (event.absolute || event.webkitCompassHeading === undefined) {
-                    heading = (360 - event.alpha) % 360;
-                } else {
-                    heading = event.alpha;
-                }
+                // Android Chrome 方位計算
+                heading = (360 - event.alpha) % 360;
             }
 
             if (heading !== null && !isNaN(heading)) {
@@ -427,37 +426,37 @@
             }
         }
 
-        function startGeolocationWatch() {
-            if ("geolocation" in navigator) {
-                navigator.geolocation.watchPosition(
-                    position => {
-                        currentLat = position.coords.latitude;
-                        currentLng = position.coords.longitude;
-                        showStatus(""); 
-                        updateDistance();
-                        renderCompass();
-                    },
-                    error => {
-                        let msg = "位置情報の取得に失敗しました。";
-                        switch(error.code) {
-                            case error.PERMISSION_DENIED:
-                                msg = "位置情報が拒否されています。スマホの設定で許可してください。";
-                                break;
-                            case error.POSITION_UNAVAILABLE:
-                                msg = "現在地を特定できません。屋外でお試しのうえ再読み込みしてください。";
-                                break;
-                            case error.TIMEOUT:
-                                msg = "位置情報の取得がタイムアウトしました。";
-                                break;
-                        }
-                        showStatus(msg);
-                    },
-                    // enableHighAccuracy: false に変更して読み込み速度を向上
-                    { enableHighAccuracy: false, timeout: 8000, maximumAge: 30000 }
-                );
-            } else {
-                showStatus("お使いの環境は位置情報機能に対応していません。");
+        function startGeolocation() {
+            if (!("geolocation" in navigator)) {
+                showStatus("お使いのブラウザは位置情報に対応していません。");
+                return;
             }
+
+            navigator.geolocation.watchPosition(
+                position => {
+                    currentLat = position.coords.latitude;
+                    currentLng = position.coords.longitude;
+                    showStatus("");
+                    updateDistance();
+                    renderCompass();
+                },
+                error => {
+                    let msg = "位置情報の取得に失敗しました。";
+                    switch(error.code) {
+                        case error.PERMISSION_DENIED:
+                            msg = "位置情報が拒否されています。端末の設定でブラウザの位置情報を許可してください。";
+                            break;
+                        case error.POSITION_UNAVAILABLE:
+                            msg = "現在地を特定できません。屋外でお試しください。";
+                            break;
+                        case error.TIMEOUT:
+                            msg = "位置情報の取得がタイムアウトしました。再読み込みしてください。";
+                            break;
+                    }
+                    showStatus(msg);
+                },
+                { enableHighAccuracy: false, timeout: 15000, maximumAge: 10000 }
+            );
         }
 
         function calculateBearing(lat1, lon1, lat2, lon2) {
@@ -494,11 +493,13 @@
             const dial = document.getElementById("compass-dial");
             const needle = document.getElementById("needle");
 
-            if (dial && !isNaN(deviceHeading)) {
+            // 1. スマホの向きに合わせて文字盤（東西南北）を回転
+            if (dial && deviceHeading !== null) {
                 dial.style.transform = `rotate(${-deviceHeading}deg)`;
             }
 
-            if (currentLat !== null && currentLng !== null && needle && !isNaN(deviceHeading)) {
+            // 2. 靖国神社への方角に針を回転
+            if (needle && currentLat !== null && currentLng !== null && deviceHeading !== null) {
                 const targetBearing = calculateBearing(currentLat, currentLng, TARGET_LAT, TARGET_LNG);
                 const needleAngle = targetBearing - deviceHeading;
                 needle.style.transform = `rotate(${needleAngle}deg)`;
